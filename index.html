@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Crossy Road - Betting Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        .panel {
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px;
+            pointer-events: auto;
+        }
+
+        #gameInfo {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            text-align: right;
+        }
+
+        #betPanel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            min-width: 300px;
+        }
+
+        #betPanel.hidden {
+            display: none;
+        }
+
+        h1 {
+            font-size: 32px;
+            margin-bottom: 20px;
+            color: #FFD700;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .stat {
+            font-size: 24px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+
+        .stat-label {
+            color: #FFD700;
+        }
+
+        input[type="number"] {
+            width: 100%;
+            padding: 10px;
+            font-size: 18px;
+            margin: 10px 0;
+            border: 2px solid #FFD700;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.9);
+        }
+
+        button {
+            width: 100%;
+            padding: 15px;
+            font-size: 20px;
+            font-weight: bold;
+            margin: 10px 0;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #startBtn {
+            background: #4CAF50;
+            color: white;
+        }
+
+        #startBtn:hover {
+            background: #45a049;
+            transform: scale(1.05);
+        }
+
+        #cashOutBtn {
+            background: #FFD700;
+            color: #000;
+        }
+
+        #cashOutBtn:hover {
+            background: #FFC700;
+            transform: scale(1.05);
+        }
+
+        #cashOutBtn.hidden {
+            display: none;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            font-size: 48px;
+            color: #FF0000;
+            font-weight: bold;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.8);
+            display: none;
+        }
+
+        #gameOver.show {
+            display: block;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px 30px;
+            border-radius: 10px;
+            font-size: 16px;
+        }
+
+        #instructions.hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui">
+        <div id="gameInfo" class="panel hidden">
+            <div class="stat">Balance: $<span id="balance">1000</span></div>
+            <div class="stat">Bet: $<span id="currentBet">0</span></div>
+            <div class="stat">Steps: <span id="steps">0</span></div>
+            <div class="stat">Multiplier: <span id="multiplier">1.00</span>x</div>
+            <div class="stat stat-label">Potential Win: $<span id="potentialWin">0</span></div>
+        </div>
+
+        <div id="betPanel" class="panel">
+            <h1>🐔 CROSSY ROAD BETTING 🐔</h1>
+            <p style="margin-bottom: 20px;">Each step forward increases your multiplier!</p>
+            <label for="betAmount" style="display: block; margin-bottom: 10px;">Enter Your Bet:</label>
+            <input type="number" id="betAmount" min="1" value="10" step="1">
+            <button id="startBtn">START GAME</button>
+            <p style="margin-top: 20px; font-size: 14px;">Balance: $<span id="startBalance">1000</span></p>
+        </div>
+
+        <button id="cashOutBtn" class="panel hidden" style="position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 200px;">
+            💰 CASH OUT 💰
+        </button>
+
+        <div id="instructions">
+            Use <strong>ARROW KEYS</strong> or <strong>WASD</strong> to move | <strong>SPACE</strong> to cash out
+        </div>
+
+        <div id="gameOver">
+            <div>💥 GAME OVER! 💥</div>
+            <div style="font-size: 24px; margin-top: 20px;" id="gameOverMessage"></div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Game State
+        let scene, camera, renderer;
+        let chicken;
+        let roads = [];
+        let cars = [];
+        let gameActive = false;
+        let balance = 1000;
+        let currentBet = 0;
+        let steps = 0;
+        let multiplier = 1.0;
+        let chickenPosition = { x: 0, z: 0 };
+        let moving = false;
+
+        // Game Settings
+        const ROAD_WIDTH = 20;
+        const LANE_WIDTH = 2;
+        const NUM_LANES = 7;
+        const STEP_SIZE = 2;
+        const MULTIPLIER_INCREMENT = 0.2;
+        const CAR_SPEED = 0.05;
+        const SPAWN_INTERVAL = 100;
+        let frameCount = 0;
+
+        // Initialize Three.js Scene
+        function initScene() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x87CEEB, 10, 50);
+
+            // Camera
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 12, 10);
+            camera.lookAt(0, 0, 0);
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gameCanvas'), antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(10, 20, 10);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.camera.left = -30;
+            directionalLight.shadow.camera.right = 30;
+            directionalLight.shadow.camera.top = 30;
+            directionalLight.shadow.camera.bottom = -30;
+            scene.add(directionalLight);
+
+            // Create Ground (grass on sides)
+            createGround();
+
+            // Create Roads
+            createRoads();
+
+            // Create Chicken
+            createChicken();
+        }
+
+        function createGround() {
+            const groundGeometry = new THREE.PlaneGeometry(100, 100);
+            const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x2ecc71 });
+            const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = -0.1;
+            ground.receiveShadow = true;
+            scene.add(ground);
+        }
+
+        function createRoads() {
+            for (let i = 0; i < NUM_LANES; i++) {
+                const roadGeometry = new THREE.PlaneGeometry(ROAD_WIDTH, LANE_WIDTH);
+                const roadMaterial = new THREE.MeshLambertMaterial({
+                    color: i % 2 === 0 ? 0x34495e : 0x2c3e50
+                });
+                const road = new THREE.Mesh(roadGeometry, roadMaterial);
+                road.rotation.x = -Math.PI / 2;
+                road.position.z = (i + 1) * STEP_SIZE;
+                road.receiveShadow = true;
+                scene.add(road);
+                roads.push(road);
+
+                // Add lane markings
+                if (i > 0) {
+                    const markingGeometry = new THREE.PlaneGeometry(0.3, 1);
+                    for (let j = -4; j <= 4; j += 2) {
+                        const marking = new THREE.Mesh(
+                            markingGeometry,
+                            new THREE.MeshBasicMaterial({ color: 0xffff00 })
+                        );
+                        marking.rotation.x = -Math.PI / 2;
+                        marking.position.set(j * 2, 0.01, (i + 1) * STEP_SIZE);
+                        scene.add(marking);
+                    }
+                }
+            }
+        }
+
+        function createChicken() {
+            const chickenGroup = new THREE.Group();
+
+            // Body
+            const bodyGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+            const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.scale.set(1, 1.2, 1);
+            body.position.y = 0.5;
+            body.castShadow = true;
+            chickenGroup.add(body);
+
+            // Head
+            const headGeometry = new THREE.SphereGeometry(0.3, 16, 16);
+            const head = new THREE.Mesh(headGeometry, bodyMaterial);
+            head.position.set(0, 1.2, 0.2);
+            head.castShadow = true;
+            chickenGroup.add(head);
+
+            // Beak
+            const beakGeometry = new THREE.ConeGeometry(0.1, 0.2, 8);
+            const beakMaterial = new THREE.MeshLambertMaterial({ color: 0xff6600 });
+            const beak = new THREE.Mesh(beakGeometry, beakMaterial);
+            beak.rotation.x = Math.PI / 2;
+            beak.position.set(0, 1.2, 0.5);
+            chickenGroup.add(beak);
+
+            // Eyes
+            const eyeGeometry = new THREE.SphereGeometry(0.08, 8, 8);
+            const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 });
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.position.set(-0.15, 1.3, 0.4);
+            chickenGroup.add(leftEye);
+
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.position.set(0.15, 1.3, 0.4);
+            chickenGroup.add(rightEye);
+
+            // Comb
+            const combGeometry = new THREE.SphereGeometry(0.15, 8, 8);
+            const combMaterial = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+            const comb = new THREE.Mesh(combGeometry, combMaterial);
+            comb.scale.set(0.5, 1, 0.5);
+            comb.position.set(0, 1.5, 0.1);
+            chickenGroup.add(comb);
+
+            chickenGroup.position.set(0, 0, 0);
+            scene.add(chickenGroup);
+            chicken = chickenGroup;
+        }
+
+        function createCar(lane, direction) {
+            const carGroup = new THREE.Group();
+
+            // Car body
+            const bodyGeometry = new THREE.BoxGeometry(1.5, 0.6, 0.8);
+            const colors = [0xff0000, 0x0000ff, 0xffff00, 0xff00ff, 0x00ffff];
+            const bodyMaterial = new THREE.MeshLambertMaterial({
+                color: colors[Math.floor(Math.random() * colors.length)]
+            });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.position.y = 0.3;
+            body.castShadow = true;
+            carGroup.add(body);
+
+            // Car top
+            const topGeometry = new THREE.BoxGeometry(1, 0.5, 0.7);
+            const top = new THREE.Mesh(topGeometry, bodyMaterial);
+            top.position.set(0, 0.8, 0);
+            top.castShadow = true;
+            carGroup.add(top);
+
+            // Wheels
+            const wheelGeometry = new THREE.CylinderGeometry(0.2, 0.2, 0.2, 16);
+            const wheelMaterial = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+
+            const wheelPositions = [
+                [-0.5, 0.2, -0.5],
+                [-0.5, 0.2, 0.5],
+                [0.5, 0.2, -0.5],
+                [0.5, 0.2, 0.5]
+            ];
+
+            wheelPositions.forEach(pos => {
+                const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.position.set(pos[0], pos[1], pos[2]);
+                carGroup.add(wheel);
+            });
+
+            // Position car
+            const startX = direction > 0 ? -ROAD_WIDTH : ROAD_WIDTH;
+            carGroup.position.set(startX, 0, lane * STEP_SIZE + STEP_SIZE);
+            carGroup.rotation.y = direction > 0 ? 0 : Math.PI;
+
+            scene.add(carGroup);
+            cars.push({
+                mesh: carGroup,
+                direction: direction,
+                lane: lane,
+                speed: CAR_SPEED + Math.random() * 0.03
+            });
+        }
+
+        function spawnCars() {
+            if (!gameActive) return;
+
+            frameCount++;
+            if (frameCount % SPAWN_INTERVAL === 0) {
+                const lane = Math.floor(Math.random() * NUM_LANES);
+                const direction = Math.random() > 0.5 ? 1 : -1;
+                createCar(lane, direction);
+            }
+        }
+
+        function updateCars() {
+            for (let i = cars.length - 1; i >= 0; i--) {
+                const car = cars[i];
+                car.mesh.position.x += car.direction * car.speed;
+
+                // Remove cars that are off screen
+                if (Math.abs(car.mesh.position.x) > ROAD_WIDTH + 5) {
+                    scene.remove(car.mesh);
+                    cars.splice(i, 1);
+                }
+            }
+        }
+
+        function checkCollision() {
+            if (!gameActive || !chicken) return;
+
+            const chickenBox = new THREE.Box3().setFromObject(chicken);
+
+            for (const car of cars) {
+                const carBox = new THREE.Box3().setFromObject(car.mesh);
+                if (chickenBox.intersectsBox(carBox)) {
+                    gameOver(false);
+                    return;
+                }
+            }
+        }
+
+        function moveChicken(dx, dz) {
+            if (!gameActive || moving) return;
+
+            moving = true;
+            const targetX = chickenPosition.x + dx * STEP_SIZE;
+            const targetZ = chickenPosition.z + dz * STEP_SIZE;
+
+            // Check bounds
+            if (Math.abs(targetX) > ROAD_WIDTH / 2 - 1) {
+                moving = false;
+                return;
+            }
+
+            if (targetZ < 0) {
+                moving = false;
+                return;
+            }
+
+            // Animate movement
+            const startX = chicken.position.x;
+            const startZ = chicken.position.z;
+            let progress = 0;
+
+            const animate = () => {
+                progress += 0.15;
+                if (progress >= 1) {
+                    chicken.position.x = targetX;
+                    chicken.position.z = targetZ;
+                    chickenPosition.x = targetX;
+                    chickenPosition.z = targetZ;
+
+                    // Update steps and multiplier if moving forward
+                    if (dz > 0) {
+                        steps++;
+                        multiplier = 1 + (steps * MULTIPLIER_INCREMENT);
+                        updateUI();
+                    }
+
+                    moving = false;
+                } else {
+                    chicken.position.x = startX + (targetX - startX) * progress;
+                    chicken.position.z = startZ + (targetZ - startZ) * progress;
+                    chicken.position.y = Math.sin(progress * Math.PI) * 0.5;
+                    requestAnimationFrame(animate);
+                }
+            };
+
+            animate();
+        }
+
+        function updateUI() {
+            document.getElementById('balance').textContent = balance.toFixed(2);
+            document.getElementById('currentBet').textContent = currentBet.toFixed(2);
+            document.getElementById('steps').textContent = steps;
+            document.getElementById('multiplier').textContent = multiplier.toFixed(2);
+            document.getElementById('potentialWin').textContent = (currentBet * multiplier).toFixed(2);
+            document.getElementById('startBalance').textContent = balance.toFixed(2);
+        }
+
+        function startGame() {
+            const betAmount = parseFloat(document.getElementById('betAmount').value);
+
+            if (isNaN(betAmount) || betAmount <= 0) {
+                alert('Please enter a valid bet amount!');
+                return;
+            }
+
+            if (betAmount > balance) {
+                alert('Insufficient balance!');
+                return;
+            }
+
+            currentBet = betAmount;
+            balance -= betAmount;
+            steps = 0;
+            multiplier = 1.0;
+            chickenPosition = { x: 0, z: 0 };
+
+            // Reset chicken position
+            chicken.position.set(0, 0, 0);
+
+            // Clear existing cars
+            cars.forEach(car => scene.remove(car.mesh));
+            cars = [];
+            frameCount = 0;
+
+            // Update UI
+            document.getElementById('betPanel').classList.add('hidden');
+            document.getElementById('gameInfo').classList.remove('hidden');
+            document.getElementById('cashOutBtn').classList.remove('hidden');
+            document.getElementById('gameOver').classList.remove('show');
+
+            gameActive = true;
+            updateUI();
+        }
+
+        function cashOut() {
+            if (!gameActive) return;
+
+            const winnings = currentBet * multiplier;
+            balance += winnings;
+            gameActive = false;
+
+            // Show result
+            document.getElementById('gameOverMessage').innerHTML =
+                `You cashed out!<br>Won: $${winnings.toFixed(2)}`;
+            document.getElementById('gameOver').classList.add('show');
+
+            setTimeout(() => {
+                resetGame();
+            }, 3000);
+        }
+
+        function gameOver(cashout) {
+            if (!gameActive) return;
+
+            gameActive = false;
+
+            if (!cashout) {
+                document.getElementById('gameOverMessage').innerHTML =
+                    `You got hit!<br>Lost: $${currentBet.toFixed(2)}`;
+                document.getElementById('gameOver').classList.add('show');
+            }
+
+            setTimeout(() => {
+                resetGame();
+            }, 3000);
+        }
+
+        function resetGame() {
+            document.getElementById('betPanel').classList.remove('hidden');
+            document.getElementById('gameInfo').classList.add('hidden');
+            document.getElementById('cashOutBtn').classList.add('hidden');
+            document.getElementById('gameOver').classList.remove('show');
+
+            // Clear cars
+            cars.forEach(car => scene.remove(car.mesh));
+            cars = [];
+
+            // Reset camera
+            camera.position.set(0, 12, 10);
+
+            updateUI();
+        }
+
+        // Event Listeners
+        document.getElementById('startBtn').addEventListener('click', startGame);
+        document.getElementById('cashOutBtn').addEventListener('click', cashOut);
+
+        document.addEventListener('keydown', (e) => {
+            if (!gameActive) {
+                if (e.code === 'Enter') {
+                    startGame();
+                }
+                return;
+            }
+
+            switch(e.code) {
+                case 'ArrowUp':
+                case 'KeyW':
+                    moveChicken(0, 1);
+                    break;
+                case 'ArrowDown':
+                case 'KeyS':
+                    moveChicken(0, -1);
+                    break;
+                case 'ArrowLeft':
+                case 'KeyA':
+                    moveChicken(-1, 0);
+                    break;
+                case 'ArrowRight':
+                case 'KeyD':
+                    moveChicken(1, 0);
+                    break;
+                case 'Space':
+                    e.preventDefault();
+                    cashOut();
+                    break;
+            }
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Animation Loop
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameActive) {
+                spawnCars();
+                updateCars();
+                checkCollision();
+
+                // Camera follows chicken
+                camera.position.z = chicken.position.z + 10;
+                camera.lookAt(chicken.position.x, 0, chicken.position.z);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Initialize and start
+        initScene();
+        updateUI();
+        animate();
+    </script>
+</body>
+</html>
